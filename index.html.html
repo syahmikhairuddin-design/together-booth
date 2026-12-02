@@ -1,0 +1,1368 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>TogetherBooth - Long Distance Photobooth</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Google Fonts -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Playfair+Display:ital,wght@0,600;1,600&family=Space+Mono:wght@400;700&family=Caveat:wght@600;700&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background: radial-gradient(circle at top left, #fff1f2 0%, #fdf8f6 45%, #f5f3ff 100%);
+        }
+        .font-serif-display {
+            font-family: 'Playfair Display', serif;
+        }
+        .font-mono-retro {
+            font-family: 'Space Mono', monospace;
+        }
+        .font-handwriting {
+            font-family: 'Caveat', cursive;
+        }
+        /* Mirror local camera video */
+        .mirror-video {
+            transform: scaleX(-1);
+        }
+        /* Camera shutter flash animation */
+        @keyframes cameraFlash {
+            0% { opacity: 0.95; }
+            100% { opacity: 0; }
+        }
+        .animate-flash {
+            animation: cameraFlash 0.45s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+        /* Custom scrollbar */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #e5e7eb;
+            border-radius: 9999px;
+        }
+        /* Print styles to cleanly print only the final photostrip */
+        @media print {
+            body * {
+                visibility: hidden;
+            }
+            #print-area, #print-area * {
+                visibility: visible;
+            }
+            #print-area {
+                position: fixed;
+                left: 50%;
+                top: 50%;
+                transform: translate(-50%, -50%);
+                box-shadow: none !important;
+                margin: 0 !important;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen text-stone-800 flex flex-col">
+
+    <!-- Top Navigation / Header -->
+    <header class="bg-white/85 backdrop-blur-md border-b border-rose-100 sticky top-0 z-30">
+        <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="w-9 h-9 rounded-xl bg-gradient-to-tr from-rose-500 via-pink-500 to-amber-400 flex items-center justify-center text-white shadow-sm">
+                    <i data-lucide="camera" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h1 class="font-bold text-lg tracking-tight text-stone-900 leading-none flex items-center gap-1.5">
+                        <span>TogetherBooth</span>
+                        <span class="text-[10px] px-1.5 py-0.5 rounded-md bg-rose-100 text-rose-600 font-bold uppercase tracking-wider">Deluxe</span>
+                    </h1>
+                    <p class="text-[11px] text-rose-500 font-medium">Long-Distance Couple Photobooth</p>
+                </div>
+            </div>
+
+            <!-- Room Status & Share Controls -->
+            <div class="flex items-center gap-2">
+                <div id="connection-badge" class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-amber-50 border border-amber-200 text-amber-700 text-xs font-medium">
+                    <span class="w-2 h-2 rounded-full bg-amber-500 animate-pulse"></span>
+                    <span>Connecting...</span>
+                </div>
+                <button id="share-room-btn" class="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 text-white text-xs sm:text-sm font-semibold shadow-sm transition active:scale-95">
+                    <i data-lucide="share-2" class="w-4 h-4"></i>
+                    <span>Invite Her • <span id="header-room-code" class="font-mono-retro font-bold">----</span></span>
+                </button>
+            </div>
+        </div>
+    </header>
+
+    <!-- Custom Notification Toast -->
+    <div id="toast-container" class="fixed bottom-5 right-5 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+    <!-- Simple Partner Invite / Join Modal (Only opens when clicked) -->
+    <div id="share-modal" class="hidden fixed inset-0 z-40 bg-stone-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl border border-rose-100 text-center">
+            <div class="flex justify-between items-center mb-2">
+                <span class="text-xs font-bold uppercase tracking-wider text-rose-500">TogetherBooth Invite</span>
+                <button id="close-share-modal" class="p-1.5 rounded-full hover:bg-stone-100 text-stone-400">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+            <div class="w-12 h-12 rounded-2xl bg-rose-50 text-rose-500 flex items-center justify-center mx-auto mb-3">
+                <i data-lucide="heart" class="w-6 h-6 fill-rose-500"></i>
+            </div>
+            <h3 class="text-xl font-bold text-stone-900 mb-1">Take Photos Together</h3>
+            <p class="text-xs text-stone-500 mb-4">Send this link to your girlfriend. When she opens it, she will automatically join your booth on the Right Half!</p>
+
+            <div class="bg-rose-50/70 border border-rose-200 rounded-2xl p-3.5 mb-4">
+                <span class="text-[10px] uppercase tracking-wider text-rose-400 font-bold block mb-0.5">Your Room Code</span>
+                <div id="modal-room-code" class="text-3xl font-mono-retro font-bold tracking-widest text-rose-600 select-all">------</div>
+            </div>
+
+            <div class="space-y-2">
+                <button id="copy-link-btn" class="w-full py-3.5 px-4 rounded-xl bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 text-white font-semibold text-sm flex items-center justify-center gap-2 shadow-md shadow-rose-200 transition active:scale-95">
+                    <i data-lucide="link" class="w-4 h-4"></i>
+                    <span>Copy Invite Link for Her</span>
+                </button>
+                <button id="copy-code-btn" class="w-full py-2.5 px-4 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold text-xs flex items-center justify-center gap-2 transition active:scale-95">
+                    <i data-lucide="copy" class="w-3.5 h-3.5"></i>
+                    <span>Copy Room Code Only</span>
+                </button>
+            </div>
+
+            <!-- Join Another Room Option -->
+            <div class="mt-5 pt-4 border-t border-stone-100 text-left">
+                <label class="text-[11px] font-semibold text-stone-500 block mb-1.5">Have a code from your partner? Join their room:</label>
+                <div class="flex gap-2">
+                    <input type="text" id="join-code-input" maxlength="6" placeholder="ENTER CODE" class="w-full px-3.5 py-2.5 rounded-xl border border-stone-200 focus:border-rose-400 outline-none uppercase font-mono-retro text-center tracking-widest text-xs font-bold">
+                    <button id="join-room-btn" class="px-4 py-2.5 rounded-xl bg-stone-900 hover:bg-stone-800 text-white font-semibold text-xs transition active:scale-95 whitespace-nowrap">
+                        Join
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Main Workspace -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-5 space-y-5">
+
+        <!-- Simple 3-Step Welcome & Invite Banner -->
+        <div class="bg-white/90 backdrop-blur-xs rounded-3xl p-4 sm:px-6 shadow-xs border border-rose-100 flex flex-col sm:flex-row items-center justify-between gap-4">
+            <div class="flex items-center gap-3.5 text-center sm:text-left">
+                <div class="hidden sm:flex w-11 h-11 rounded-2xl bg-rose-50 text-rose-500 items-center justify-center shrink-0">
+                    <i data-lucide="sparkles" class="w-5 h-5"></i>
+                </div>
+                <div>
+                    <h2 id="welcome-banner-title" class="text-sm sm:text-base font-bold text-stone-900">Step 1: Snap your 3 poses, then send the link to your girlfriend!</h2>
+                    <p id="welcome-banner-sub" class="text-xs text-stone-500">You are taking the <strong class="text-rose-600">Left Half</strong>. Once you snap, she'll see you in her camera to match your pose!</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2 shrink-0 w-full sm:w-auto">
+                <button id="quick-copy-link-btn" class="flex-1 sm:flex-initial px-4 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 border border-rose-200 font-semibold text-xs flex items-center justify-center gap-1.5 transition active:scale-95">
+                    <i data-lucide="link" class="w-3.5 h-3.5"></i>
+                    <span>Copy Invite Link</span>
+                </button>
+                <button id="open-join-modal-btn" class="px-3.5 py-2.5 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold text-xs transition active:scale-95">
+                    Enter Code
+                </button>
+            </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+
+        <!-- Left Column: Camera & Easy Controls (7 cols on desktop) -->
+        <div class="lg:col-span-7 space-y-5">
+
+            <!-- Camera Booth Card (Put right at the top for immediate use!) -->
+            <div class="bg-white/95 rounded-3xl p-4 sm:p-5 shadow-sm border border-stone-200/80 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <!-- Side Toggle (Left Half vs Right Half) -->
+                    <div class="bg-stone-100 p-1 rounded-2xl flex items-center">
+                        <button id="select-left-btn" class="px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 bg-white text-rose-600 shadow-xs">
+                            <span>👈 Left Half (You)</span>
+                        </button>
+                        <button id="select-right-btn" class="px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 text-stone-500 hover:text-stone-800">
+                            <span>Right Half (Her) 👉</span>
+                        </button>
+                    </div>
+
+                    <!-- Couple Pose Silhouette Guide Selector -->
+                    <div class="flex items-center gap-1.5 bg-rose-50/80 border border-rose-100 px-3 py-2 rounded-xl">
+                        <i data-lucide="heart-handshake" class="w-3.5 h-3.5 text-rose-500"></i>
+                        <select id="pose-guide-select" class="bg-transparent text-xs font-semibold text-rose-700 outline-none cursor-pointer">
+                            <option value="none">Pose Guide: Off</option>
+                            <option value="heart">Guide: Half-Heart Hands ♥</option>
+                            <option value="lean">Guide: Lean Heads Together</option>
+                            <option value="cheek">Guide: Cheek-to-Cheek</option>
+                        </select>
+                    </div>
+                </div>
+
+                <!-- Big Clear Pose Selector Tabs -->
+                <div class="grid grid-cols-3 gap-2">
+                    <button data-slot="0" class="slot-tab py-2.5 px-3 rounded-2xl border-2 border-rose-500 bg-rose-50/60 text-xs font-bold text-rose-700 flex items-center justify-between transition">
+                        <span>1st Photo</span>
+                        <span id="slot-status-0" class="text-[10px] font-medium text-stone-500">Ready</span>
+                    </button>
+                    <button data-slot="1" class="slot-tab py-2.5 px-3 rounded-2xl border border-stone-200 bg-white text-xs font-semibold text-stone-600 flex items-center justify-between transition">
+                        <span>2nd Photo</span>
+                        <span id="slot-status-1" class="text-[10px] font-normal text-stone-400">Empty</span>
+                    </button>
+                    <button data-slot="2" class="slot-tab py-2.5 px-3 rounded-2xl border border-stone-200 bg-white text-xs font-semibold text-stone-600 flex items-center justify-between transition">
+                        <span>3rd Photo</span>
+                        <span id="slot-status-2" class="text-[10px] font-normal text-stone-400">Empty</span>
+                    </button>
+                </div>
+
+                <!-- Interactive Split Camera Viewport (4:3 Aspect Ratio) -->
+                <div class="relative w-full aspect-[4/3] bg-stone-900 rounded-2xl overflow-hidden shadow-inner select-none">
+                    <!-- Live Video Feed -->
+                    <video id="webcam-video" autoplay playsinline muted class="w-full h-full object-cover mirror-video"></video>
+
+                    <!-- Partner's Existing Photo Overlay (for posing together!) -->
+                    <img id="partner-ghost-img" src="" alt="" class="hidden absolute top-0 h-full w-1/2 object-cover pointer-events-none z-10 border-rose-400/80">
+
+                    <!-- Interactive Couple Pose SVG Silhouette Guide -->
+                    <div id="pose-silhouette-layer" class="hidden absolute inset-0 pointer-events-none z-15 flex items-center justify-center">
+                        <!-- Injected dynamically via JS -->
+                    </div>
+
+                    <!-- Split Guide Overlay -->
+                    <div class="absolute inset-0 pointer-events-none z-20 flex">
+                        <!-- Left Half Indicator -->
+                        <div id="guide-left" class="w-1/2 h-full border-r-2 border-dashed border-white/85 flex flex-col justify-between p-3 transition-all">
+                            <span class="self-start px-2.5 py-1 rounded-lg bg-rose-500/90 text-white text-[11px] font-bold shadow">YOUR SIDE</span>
+                            <span class="text-[11px] text-white/95 bg-black/45 backdrop-blur-xs px-2.5 py-1 rounded-lg self-center">Stay inside this half</span>
+                        </div>
+                        <!-- Right Half Indicator -->
+                        <div id="guide-right" class="w-1/2 h-full bg-stone-950/55 backdrop-blur-[1px] flex flex-col justify-between p-3 transition-all">
+                            <span class="self-end px-2.5 py-1 rounded-lg bg-stone-800/90 text-stone-200 text-[11px] font-semibold">HER SIDE</span>
+                        </div>
+                    </div>
+
+                    <!-- Camera Shutter Flash Overlay -->
+                    <div id="flash-overlay" class="hidden absolute inset-0 z-40 bg-white pointer-events-none"></div>
+
+                    <!-- Countdown Overlay -->
+                    <div id="countdown-overlay" class="hidden absolute inset-0 z-30 bg-black/45 backdrop-blur-xs flex flex-col items-center justify-center">
+                        <span id="countdown-number" class="text-7xl font-bold text-white drop-shadow-lg animate-bounce">3</span>
+                        <span class="text-xs font-semibold text-rose-200 mt-2 tracking-wider uppercase">Get your pose ready!</span>
+                    </div>
+
+                    <!-- Camera Unavailable / Permission Fallback Overlay -->
+                    <div id="camera-fallback" class="hidden absolute inset-0 z-25 bg-stone-900/95 flex flex-col items-center justify-center text-center p-6 text-white">
+                        <i data-lucide="camera-off" class="w-9 h-9 text-rose-400 mb-2"></i>
+                        <p class="text-sm font-bold mb-1">Camera access blocked or unavailable</p>
+                        <p class="text-xs text-stone-400 max-w-xs mb-4">Allow camera permissions in your browser, or upload a photo for your half instead.</p>
+                        <div class="flex flex-wrap justify-center gap-2">
+                            <button id="retry-camera-btn" class="px-4 py-2 rounded-xl bg-rose-500 hover:bg-rose-600 text-xs font-semibold transition">Retry Camera</button>
+                            <label class="px-4 py-2 rounded-xl bg-stone-800 hover:bg-stone-700 text-xs font-semibold cursor-pointer transition">
+                                Upload Photo
+                                <input type="file" id="upload-fallback-input" accept="image/*" class="hidden">
+                            </label>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Big, Friendly Shutter & Action Buttons -->
+                <div class="flex flex-wrap items-center justify-between gap-2.5 pt-1">
+                    <div class="flex items-center gap-2 flex-1 sm:flex-initial">
+                        <button id="snap-btn" class="flex-1 sm:flex-initial px-6 py-3.5 rounded-2xl bg-gradient-to-r from-rose-500 to-pink-600 hover:from-rose-600 hover:to-pink-700 text-white font-bold text-sm shadow-lg shadow-rose-200 flex items-center justify-center gap-2 transition active:scale-95">
+                            <i data-lucide="camera" class="w-5 h-5"></i>
+                            <span>Take Photo (3s)</span>
+                        </button>
+                        <button id="instant-snap-btn" class="px-4 py-3.5 rounded-2xl bg-stone-100 hover:bg-stone-200 text-stone-700 font-semibold text-xs transition active:scale-95" title="Take photo immediately">
+                            Snap Now
+                        </button>
+                    </div>
+
+                    <div class="flex items-center gap-2">
+                        <label class="px-3.5 py-3 rounded-xl border border-stone-200 hover:bg-stone-50 text-stone-600 text-xs font-semibold cursor-pointer flex items-center gap-1.5 transition" title="Upload a photo instead of using camera">
+                            <i data-lucide="image-plus" class="w-4 h-4"></i>
+                            <span>Upload</span>
+                            <input type="file" id="upload-half-input" accept="image/*" class="hidden">
+                        </label>
+                        <button id="clear-slot-btn" class="px-3.5 py-3 rounded-xl border border-stone-200 hover:bg-rose-50 hover:text-rose-600 hover:border-rose-200 text-stone-500 text-xs font-semibold transition">
+                            Retake
+                        </button>
+                        <button id="sound-toggle-btn" class="p-3 rounded-xl bg-stone-100 hover:bg-stone-200 text-stone-600 transition active:scale-95" title="Toggle Sound">
+                            <i id="sound-icon" data-lucide="volume-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Customize Frame & Style Card -->
+            <div class="bg-white/95 rounded-3xl p-4 sm:p-5 shadow-sm border border-stone-200/80 space-y-4">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-sm font-bold text-stone-900 flex items-center gap-2">
+                        <i data-lucide="palette" class="w-4 h-4 text-rose-500"></i>
+                        <span>Customize Strip Style & Stickers</span>
+                    </h2>
+                </div>
+
+                <!-- Frame Themes (6 Designs) -->
+                <div class="grid grid-cols-3 sm:grid-cols-6 gap-2" id="theme-selector">
+                    <button data-theme="classic-white" class="theme-btn ring-2 ring-rose-500 bg-white border border-stone-200 p-2 rounded-2xl text-center transition hover:border-rose-300">
+                        <div class="w-full h-6 rounded-lg bg-stone-100 border border-stone-200 mb-1"></div>
+                        <span class="text-[11px] font-semibold text-stone-800 block truncate">Classic</span>
+                    </button>
+                    <button data-theme="romantic-rose" class="theme-btn bg-rose-50/70 border border-rose-200 p-2 rounded-2xl text-center transition hover:border-rose-400">
+                        <div class="w-full h-6 rounded-lg bg-gradient-to-r from-rose-200 to-pink-200 mb-1"></div>
+                        <span class="text-[11px] font-semibold text-stone-800 block truncate">Blush</span>
+                    </button>
+                    <button data-theme="midnight-film" class="theme-btn bg-stone-900 border border-stone-800 p-2 rounded-2xl text-center transition hover:border-stone-600">
+                        <div class="w-full h-6 rounded-lg bg-stone-800 border border-stone-700 mb-1"></div>
+                        <span class="text-[11px] font-semibold text-white block truncate">Kodak</span>
+                    </button>
+                    <button data-theme="matcha-sky" class="theme-btn bg-emerald-50/70 border border-emerald-200 p-2 rounded-2xl text-center transition hover:border-emerald-400">
+                        <div class="w-full h-6 rounded-lg bg-gradient-to-r from-emerald-200 to-teal-100 mb-1"></div>
+                        <span class="text-[11px] font-semibold text-stone-800 block truncate">Matcha</span>
+                    </button>
+                    <button data-theme="cherry-check" class="theme-btn bg-red-50/70 border border-red-200 p-2 rounded-2xl text-center transition hover:border-red-400">
+                        <div class="w-full h-6 rounded-lg bg-gradient-to-r from-red-200 to-amber-100 mb-1"></div>
+                        <span class="text-[11px] font-semibold text-stone-800 block truncate">Cherry</span>
+                    </button>
+                    <button data-theme="lavender-dream" class="theme-btn bg-purple-50/70 border border-purple-200 p-2 rounded-2xl text-center transition hover:border-purple-400">
+                        <div class="w-full h-6 rounded-lg bg-gradient-to-r from-purple-200 to-indigo-200 mb-1"></div>
+                        <span class="text-[11px] font-semibold text-stone-800 block truncate">Dreamy</span>
+                    </button>
+                </div>
+
+                <!-- Sticker Stamp Pack, Caption & Filter -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                        <label class="text-[11px] font-semibold text-stone-500 block mb-1">Stickers</label>
+                        <select id="sticker-select" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs font-medium bg-white focus:border-rose-400 outline-none">
+                            <option value="none">None</option>
+                            <option value="hearts">Floating Hearts ♥</option>
+                            <option value="sparkles">Golden Sparkles ✨</option>
+                            <option value="kawaii">Cute Bears & Bows 🧸</option>
+                            <option value="film-dates">Retro Film Stamps 🎞️</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-[11px] font-semibold text-stone-500 block mb-1">Camera Filter</label>
+                        <select id="filter-select" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs font-medium bg-white focus:border-rose-400 outline-none">
+                            <option value="none">Natural Color</option>
+                            <option value="grayscale(100%) contrast(118%)">Classic B&W</option>
+                            <option value="sepia(32%) contrast(106%) brightness(105%)">Warm Vintage</option>
+                            <option value="saturate(135%) contrast(106%) brightness(103%)">Soft Rosy Glow</option>
+                            <option value="contrast(112%) saturate(85%) brightness(106%)">Korean Clean Studio</option>
+                        </select>
+                    </div>
+                    <div>
+                        <label class="text-[11px] font-semibold text-stone-500 block mb-1">Bottom Message</label>
+                        <input type="text" id="caption-input" maxlength="32" value="Miles Apart, Close at Heart ♥" class="w-full px-3 py-2 rounded-xl border border-stone-200 text-xs font-medium focus:border-rose-400 outline-none">
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Right Column: Live Combined Photobooth Strip Preview & Export (5 cols on desktop) -->
+        <div class="lg:col-span-5 space-y-4">
+            <div class="bg-white/95 rounded-3xl p-4 sm:p-5 shadow-sm border border-stone-200/80">
+                <div class="flex items-center justify-between mb-3">
+                    <div>
+                        <h2 class="text-base font-bold text-stone-900">Your Combined Photo Strip</h2>
+                        <p class="text-xs text-stone-500">Tap any photo below to retake that pose</p>
+                    </div>
+                    <span id="sync-indicator" class="text-[11px] font-medium text-emerald-600 bg-emerald-50 px-2.5 py-1 rounded-full flex items-center gap-1">
+                        <i data-lucide="check-circle-2" class="w-3 h-3"></i> Auto-Saved
+                    </span>
+                </div>
+
+                <!-- Printable / Downloadable Strip Container -->
+                <div class="flex justify-center bg-stone-100/80 rounded-2xl p-4 sm:p-6 border border-stone-200/60">
+                    <div id="print-area" class="relative w-full max-w-[300px] bg-white p-3.5 pb-5 rounded-xl shadow-xl border border-stone-200 transition-colors duration-300 flex flex-col gap-3">
+                        <!-- Strip Header -->
+                        <div class="flex items-center justify-between px-1">
+                            <span id="strip-brand" class="text-[10px] font-mono-retro font-bold tracking-widest uppercase text-stone-400">TOGETHERBOOTH</span>
+                            <span id="strip-date" class="text-[10px] font-mono-retro text-stone-400"></span>
+                        </div>
+
+                        <!-- 3 Split Photo Frames -->
+                        <div class="space-y-2.5 relative" id="strip-frames">
+                            <!-- Frame 0 -->
+                            <div data-frame="0" class="strip-frame-box cursor-pointer relative aspect-[4/3] w-full bg-stone-100 rounded-lg overflow-hidden border border-stone-200/80 grid grid-cols-2 group">
+                                <div class="relative h-full bg-stone-200/50 overflow-hidden flex items-center justify-center">
+                                    <img id="preview-0-left" src="" class="hidden w-full h-full object-cover" alt="">
+                                    <span id="placeholder-0-left" class="text-[10px] font-medium text-stone-400 text-center px-1">Left Half</span>
+                                </div>
+                                <div class="relative h-full bg-stone-200/30 overflow-hidden flex items-center justify-center border-l border-dashed border-stone-300/60">
+                                    <img id="preview-0-right" src="" class="hidden w-full h-full object-cover" alt="">
+                                    <span id="placeholder-0-right" class="text-[10px] font-medium text-stone-400 text-center px-1">Right Half</span>
+                                </div>
+                                <div class="sticker-layer-0 pointer-events-none absolute inset-0 z-10"></div>
+                            </div>
+
+                            <!-- Frame 1 -->
+                            <div data-frame="1" class="strip-frame-box cursor-pointer relative aspect-[4/3] w-full bg-stone-100 rounded-lg overflow-hidden border border-stone-200/80 grid grid-cols-2 group">
+                                <div class="relative h-full bg-stone-200/50 overflow-hidden flex items-center justify-center">
+                                    <img id="preview-1-left" src="" class="hidden w-full h-full object-cover" alt="">
+                                    <span id="placeholder-1-left" class="text-[10px] font-medium text-stone-400 text-center px-1">Left Half</span>
+                                </div>
+                                <div class="relative h-full bg-stone-200/30 overflow-hidden flex items-center justify-center border-l border-dashed border-stone-300/60">
+                                    <img id="preview-1-right" src="" class="hidden w-full h-full object-cover" alt="">
+                                    <span id="placeholder-1-right" class="text-[10px] font-medium text-stone-400 text-center px-1">Right Half</span>
+                                </div>
+                                <div class="sticker-layer-1 pointer-events-none absolute inset-0 z-10"></div>
+                            </div>
+
+                            <!-- Frame 2 -->
+                            <div data-frame="2" class="strip-frame-box cursor-pointer relative aspect-[4/3] w-full bg-stone-100 rounded-lg overflow-hidden border border-stone-200/80 grid grid-cols-2 group">
+                                <div class="relative h-full bg-stone-200/50 overflow-hidden flex items-center justify-center">
+                                    <img id="preview-2-left" src="" class="hidden w-full h-full object-cover" alt="">
+                                    <span id="placeholder-2-left" class="text-[10px] font-medium text-stone-400 text-center px-1">Left Half</span>
+                                </div>
+                                <div class="relative h-full bg-stone-200/30 overflow-hidden flex items-center justify-center border-l border-dashed border-stone-300/60">
+                                    <img id="preview-2-right" src="" class="hidden w-full h-full object-cover" alt="">
+                                    <span id="placeholder-2-right" class="text-[10px] font-medium text-stone-400 text-center px-1">Right Half</span>
+                                </div>
+                                <div class="sticker-layer-2 pointer-events-none absolute inset-0 z-10"></div>
+                            </div>
+                        </div>
+
+                        <!-- Strip Footer Caption -->
+                        <div class="pt-1.5 text-center">
+                            <p id="strip-caption-text" class="font-serif-display italic text-sm text-stone-800">Miles Apart, Close at Heart ♥</p>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Save & Print Controls -->
+                <div class="grid grid-cols-2 gap-3 mt-4">
+                    <button id="download-btn" class="py-3.5 px-4 rounded-2xl bg-stone-900 hover:bg-stone-800 text-white font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-sm transition active:scale-95">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                        <span>Save Photo Strip</span>
+                    </button>
+                    <button id="print-btn" class="py-3.5 px-4 rounded-2xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 transition active:scale-95">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        <span>Print Strip</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+        </div>
+    </main>
+
+    <!-- Hidden Canvases for Image Cropping & High-Res Export -->
+    <canvas id="capture-canvas" class="hidden"></canvas>
+    <canvas id="export-canvas" class="hidden"></canvas>
+
+    <!-- Firebase SDK & App Logic -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, doc, setDoc, getDoc, updateDoc, onSnapshot } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Initialize Lucide icons
+        lucide.createIcons();
+
+        // Set today's date on strip
+        const todayStr = new Date().toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+        document.getElementById('strip-date').textContent = todayStr;
+
+        // App State
+        let currentUser = null;
+        let db = null;
+        let auth = null;
+        let roomCode = null;
+        let unsubscribeRoom = null;
+
+        let mySide = 'left'; // 'left' or 'right'
+        let activeSlot = 0;  // 0, 1, or 2
+        let currentTheme = 'classic-white';
+        let currentStickerPack = 'none';
+        let currentCaption = 'Miles Apart, Close at Heart ♥';
+        let currentFilter = 'none';
+        let isCountingDown = false;
+        let soundEnabled = true;
+
+        // Local mirror of room photos: array of 3 objects { left: dataUrl|null, right: dataUrl|null }
+        let stripPhotos = [
+            { left: null, right: null },
+            { left: null, right: null },
+            { left: null, right: null }
+        ];
+
+        // Web Audio API Synthesizer for Authentic Shutter & Countdown Beeps (No external URLs)
+        const audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        function playTone(freq, duration, type = 'sine', gainVal = 0.08) {
+            if (!soundEnabled) return;
+            try {
+                if (audioCtx.state === 'suspended') audioCtx.resume();
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.type = type;
+                osc.frequency.setValueAtTime(freq, audioCtx.currentTime);
+                gain.gain.setValueAtTime(gainVal, audioCtx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.001, audioCtx.currentTime + duration);
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+                osc.start();
+                osc.stop(audioCtx.currentTime + duration);
+            } catch (e) { /* ignore audio policy errors */ }
+        }
+
+        function playShutterSound() {
+            if (!soundEnabled) return;
+            playTone(880, 0.06, 'triangle', 0.12);
+            setTimeout(() => playTone(420, 0.12, 'sawtooth', 0.08), 55);
+        }
+
+        document.getElementById('sound-toggle-btn').addEventListener('click', () => {
+            soundEnabled = !soundEnabled;
+            const icon = document.getElementById('sound-icon');
+            icon.setAttribute('data-lucide', soundEnabled ? 'volume-2' : 'volume-x');
+            lucide.createIcons();
+            showToast(soundEnabled ? 'Camera sounds ON' : 'Camera sounds muted', 'info');
+        });
+
+        // Trigger Visual Camera Flash
+        function triggerCameraFlash() {
+            const flash = document.getElementById('flash-overlay');
+            flash.classList.remove('hidden', 'animate-flash');
+            void flash.offsetWidth; // trigger reflow
+            flash.classList.add('animate-flash');
+            setTimeout(() => flash.classList.add('hidden'), 460);
+        }
+
+        // Toast Helper
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const bgColors = {
+                info: 'bg-stone-900 text-white',
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white'
+            };
+            toast.className = `${bgColors[type] || bgColors.info} px-4 py-3 rounded-2xl shadow-lg text-xs font-semibold flex items-center gap-2 transition-all duration-300 transform translate-y-2 opacity-0`;
+            toast.textContent = message;
+            container.appendChild(toast);
+
+            requestAnimationFrame(() => {
+                toast.classList.remove('translate-y-2', 'opacity-0');
+            });
+
+            setTimeout(() => {
+                toast.classList.add('opacity-0', 'translate-y-2');
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        // Initialize Firebase & Check URL Query for Auto-Join (?room=XXXXXX)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'default-app-id';
+        const firebaseConfig = typeof __firebase_config !== 'undefined' ? JSON.parse(__firebase_config) : null;
+
+        async function initFirebase() {
+            const urlParams = new URLSearchParams(window.location.search);
+            const urlRoom = urlParams.get('room')?.trim().toUpperCase();
+            const initialCode = urlRoom || generateRoomCode();
+            const initialSide = urlRoom ? 'right' : 'left';
+
+            if (!firebaseConfig) {
+                const badge = document.getElementById('connection-badge');
+                badge.className = 'hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-stone-100 border border-stone-200 text-stone-600 text-xs font-medium';
+                badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-stone-400"></span><span>Local Mode</span>';
+                enterRoom(initialCode, initialSide);
+                return;
+            }
+            try {
+                const app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+
+                onAuthStateChanged(auth, async (user) => {
+                    currentUser = user;
+                    if (user) {
+                        const badge = document.getElementById('connection-badge');
+                        badge.className = 'hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 text-xs font-medium';
+                        badge.innerHTML = '<span class="w-2 h-2 rounded-full bg-emerald-500"></span><span>Live Sync Ready</span>';
+
+                        if (urlRoom) {
+                            const snap = await getDoc(getRoomDocRef(urlRoom));
+                            if (snap.exists()) {
+                                enterRoom(urlRoom, 'right');
+                                showToast(`Joined partner's booth (${urlRoom})! You're on the Right Half ♥`, 'success');
+                                return;
+                            }
+                        }
+
+                        // Automatically create a fresh room so user can start immediately without popups!
+                        const autoCode = generateRoomCode();
+                        await setDoc(getRoomDocRef(autoCode), {
+                            createdAt: Date.now(),
+                            theme: currentTheme,
+                            stickers: currentStickerPack,
+                            caption: currentCaption,
+                            photo0_left: null, photo0_right: null,
+                            photo1_left: null, photo1_right: null,
+                            photo2_left: null, photo2_right: null
+                        });
+                        enterRoom(autoCode, 'left');
+                    }
+                });
+            } catch (err) {
+                console.error('Firebase init error:', err);
+                enterRoom(initialCode, initialSide);
+            }
+        }
+
+        // Initialize Webcam
+        const videoEl = document.getElementById('webcam-video');
+        async function startCamera() {
+            const fallbackEl = document.getElementById('camera-fallback');
+            try {
+                const stream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: 'user', width: { ideal: 1280 }, height: { ideal: 960 } },
+                    audio: false
+                });
+                videoEl.srcObject = stream;
+                if (fallbackEl) fallbackEl.classList.add('hidden');
+            } catch (err) {
+                console.warn('Camera access error:', err);
+                if (fallbackEl) fallbackEl.classList.remove('hidden');
+            }
+        }
+
+        const retryCameraBtn = document.getElementById('retry-camera-btn');
+        if (retryCameraBtn) retryCameraBtn.addEventListener('click', startCamera);
+
+        // Generate 6-Character Room Code
+        function generateRoomCode() {
+            const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+            let code = '';
+            for (let i = 0; i < 6; i++) {
+                code += chars.charAt(Math.floor(Math.random() * chars.length));
+            }
+            return code;
+        }
+
+        // Firestore Document Reference Helper
+        function getRoomDocRef(code) {
+            return doc(db, 'artifacts', appId, 'public', 'data', 'photobooth_rooms', code);
+        }
+
+        // Join an Existing Room from Modal
+        document.getElementById('join-room-btn').addEventListener('click', async () => {
+            const inputCode = document.getElementById('join-code-input').value.trim().toUpperCase();
+            if (inputCode.length < 4) {
+                showToast('Please enter a valid room code.', 'error');
+                return;
+            }
+            if (!currentUser || !db) {
+                enterRoom(inputCode, 'right');
+                document.getElementById('share-modal').classList.add('hidden');
+                showToast(`Joined booth ${inputCode}`, 'info');
+                return;
+            }
+            try {
+                const snap = await getDoc(getRoomDocRef(inputCode));
+                if (!snap.exists()) {
+                    showToast('Room not found! Double check the code.', 'error');
+                    return;
+                }
+                enterRoom(inputCode, 'right');
+                document.getElementById('share-modal').classList.add('hidden');
+                showToast(`Joined room ${inputCode}! You are on the Right Half ♥`, 'success');
+            } catch (err) {
+                console.error('Join room error:', err);
+                showToast('Error joining room.', 'error');
+            }
+        });
+
+        // Enter Room & Subscribe to Real-Time Changes
+        function enterRoom(code, defaultSide) {
+            roomCode = code;
+            document.getElementById('header-room-code').textContent = code;
+            document.getElementById('modal-room-code').textContent = code;
+
+            // Update URL cleanly so copying browser URL also works
+            try {
+                const newUrl = new URL(window.location.href);
+                newUrl.searchParams.set('room', code);
+                window.history.replaceState({}, '', newUrl.toString());
+            } catch (e) { /* ignore in sandboxed iframes */ }
+
+            setSide(defaultSide);
+
+            if (unsubscribeRoom) unsubscribeRoom();
+            if (!db || !currentUser) return;
+
+            unsubscribeRoom = onSnapshot(getRoomDocRef(code), (docSnap) => {
+                if (!docSnap.exists()) return;
+                const data = docSnap.data();
+
+                stripPhotos[0] = { left: data.photo0_left || null, right: data.photo0_right || null };
+                stripPhotos[1] = { left: data.photo1_left || null, right: data.photo1_right || null };
+                stripPhotos[2] = { left: data.photo2_left || null, right: data.photo2_right || null };
+
+                if (data.theme && data.theme !== currentTheme) {
+                    applyThemeUI(data.theme, false);
+                }
+                if (data.stickers && data.stickers !== currentStickerPack) {
+                    applyStickersUI(data.stickers, false);
+                }
+                if (typeof data.caption === 'string' && data.caption !== currentCaption) {
+                    currentCaption = data.caption;
+                    document.getElementById('caption-input').value = currentCaption;
+                    document.getElementById('strip-caption-text').textContent = currentCaption;
+                }
+
+                renderStripPreview();
+                updatePartnerGhostOverlay();
+            }, (error) => {
+                console.error('Snapshot listener error:', error);
+            });
+        }
+
+        // Share Modal & Clipboard Helpers
+        function copyTextToClipboard(text, successMsg) {
+            const tempInput = document.createElement('input');
+            tempInput.value = text;
+            document.body.appendChild(tempInput);
+            tempInput.select();
+            document.execCommand('copy');
+            document.body.removeChild(tempInput);
+            showToast(successMsg, 'success');
+        }
+
+        function copyInviteLink() {
+            if (!roomCode) return;
+            const inviteUrl = new URL(window.location.href);
+            inviteUrl.searchParams.set('room', roomCode);
+            copyTextToClipboard(inviteUrl.toString(), 'Invite link copied! Send it to your girlfriend ♥');
+        }
+
+        document.getElementById('share-room-btn').addEventListener('click', () => {
+            document.getElementById('share-modal').classList.remove('hidden');
+        });
+        document.getElementById('open-join-modal-btn').addEventListener('click', () => {
+            document.getElementById('share-modal').classList.remove('hidden');
+        });
+        document.getElementById('quick-copy-link-btn').addEventListener('click', copyInviteLink);
+        document.getElementById('close-share-modal').addEventListener('click', () => {
+            document.getElementById('share-modal').classList.add('hidden');
+        });
+        document.getElementById('copy-link-btn').addEventListener('click', copyInviteLink);
+        document.getElementById('copy-code-btn').addEventListener('click', () => {
+            if (!roomCode) return;
+            copyTextToClipboard(roomCode, `Room code ${roomCode} copied!`);
+        });
+
+        // Switch Side (Left vs Right Half)
+        function setSide(side) {
+            mySide = side;
+            const leftBtn = document.getElementById('select-left-btn');
+            const rightBtn = document.getElementById('select-right-btn');
+            const guideLeft = document.getElementById('guide-left');
+            const guideRight = document.getElementById('guide-right');
+            const bannerTitle = document.getElementById('welcome-banner-title');
+            const bannerSub = document.getElementById('welcome-banner-sub');
+
+            if (side === 'left') {
+                leftBtn.className = 'px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 bg-white text-rose-600 shadow-xs';
+                rightBtn.className = 'px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 text-stone-500 hover:text-stone-800';
+
+                bannerTitle.textContent = 'Step 1: Snap your 3 poses, then send the link to your girlfriend!';
+                bannerSub.innerHTML = 'You are taking the <strong class="text-rose-600">Left Half</strong>. Once you snap, she\'ll see you in her camera to match your pose!';
+
+                guideLeft.className = 'w-1/2 h-full border-r-2 border-dashed border-white/90 flex flex-col justify-between p-3 transition-all';
+                guideLeft.innerHTML = `
+                    <span class="self-start px-2.5 py-1 rounded-lg bg-rose-500/90 text-white text-[11px] font-bold shadow">YOUR SIDE</span>
+                    <span class="text-[11px] text-white/95 bg-black/45 px-2.5 py-1 rounded-lg self-center">Stay inside this half</span>
+                `;
+                guideRight.className = 'w-1/2 h-full bg-stone-950/60 flex flex-col justify-between p-3 transition-all';
+                guideRight.innerHTML = `<span class="self-end px-2.5 py-1 rounded-lg bg-stone-800/90 text-stone-200 text-[11px] font-semibold">HER SIDE</span>`;
+            } else {
+                rightBtn.className = 'px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 bg-white text-rose-600 shadow-xs';
+                leftBtn.className = 'px-3.5 py-2 rounded-xl text-xs font-bold transition flex items-center gap-1.5 text-stone-500 hover:text-stone-800';
+
+                bannerTitle.textContent = 'You\'re in! Match your partner\'s poses on the Right Half ♥';
+                bannerSub.innerHTML = 'You are taking the <strong class="text-rose-600">Right Half</strong>. Snap all 3 photos, then save or print your strip!';
+
+                guideRight.className = 'w-1/2 h-full border-l-2 border-dashed border-white/90 flex flex-col justify-between p-3 transition-all';
+                guideRight.innerHTML = `
+                    <span class="self-end px-2.5 py-1 rounded-lg bg-rose-500/90 text-white text-[11px] font-bold shadow">YOUR SIDE</span>
+                    <span class="text-[11px] text-white/95 bg-black/45 px-2.5 py-1 rounded-lg self-center">Stay inside this half</span>
+                `;
+                guideLeft.className = 'w-1/2 h-full bg-stone-950/60 flex flex-col justify-between p-3 transition-all';
+                guideLeft.innerHTML = `<span class="self-start px-2.5 py-1 rounded-lg bg-stone-800/90 text-stone-200 text-[11px] font-semibold">HIS SIDE</span>`;
+            }
+            updatePartnerGhostOverlay();
+        }
+
+        document.getElementById('select-left-btn').addEventListener('click', () => setSide('left'));
+        document.getElementById('select-right-btn').addEventListener('click', () => setSide('right'));
+
+        // Interactive Couple Pose Silhouette Guide Overlay
+        document.getElementById('pose-guide-select').addEventListener('change', (e) => {
+            const pose = e.target.value;
+            const layer = document.getElementById('pose-silhouette-layer');
+            if (pose === 'none') {
+                layer.classList.add('hidden');
+                layer.innerHTML = '';
+                return;
+            }
+            layer.classList.remove('hidden');
+            if (pose === 'heart') {
+                layer.innerHTML = `
+                    <svg viewBox="0 0 200 150" class="w-48 h-36 opacity-80 drop-shadow">
+                        <path d="M100 120 C65 95, 45 70, 62 48 C75 33, 93 42, 100 56 C107 42, 125 33, 138 48 C155 70, 135 95, 100 120 Z" fill="none" stroke="#fb7185" stroke-width="3" stroke-dasharray="6 4"/>
+                        <text x="100" y="138" text-anchor="middle" fill="#ffe4e6" font-size="9" font-weight="bold">Match your hand along the center!</text>
+                    </svg>
+                `;
+            } else if (pose === 'lean') {
+                layer.innerHTML = `
+                    <svg viewBox="0 0 200 150" class="w-56 h-40 opacity-80 drop-shadow">
+                        <circle cx="78" cy="72" r="24" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="5 4"/>
+                        <circle cx="122" cy="72" r="24" fill="none" stroke="#fb7185" stroke-width="2.5" stroke-dasharray="5 4"/>
+                        <text x="100" y="115" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="bold">Lean heads together at the center</text>
+                    </svg>
+                `;
+            } else if (pose === 'cheek') {
+                layer.innerHTML = `
+                    <svg viewBox="0 0 200 150" class="w-56 h-40 opacity-80 drop-shadow">
+                        <circle cx="84" cy="75" r="22" fill="none" stroke="#38bdf8" stroke-width="2.5" stroke-dasharray="5 4"/>
+                        <circle cx="116" cy="75" r="22" fill="none" stroke="#fb7185" stroke-width="2.5" stroke-dasharray="5 4"/>
+                        <text x="100" y="115" text-anchor="middle" fill="#ffffff" font-size="9" font-weight="bold">Press cheeks close to the line!</text>
+                    </svg>
+                `;
+            }
+        });
+
+        // Show Partner's Already-Snapped Half inside the Camera Viewfinder
+        function updatePartnerGhostOverlay() {
+            const partnerSide = mySide === 'left' ? 'right' : 'left';
+            const partnerImgData = stripPhotos[activeSlot][partnerSide];
+            const ghostImg = document.getElementById('partner-ghost-img');
+
+            if (partnerImgData) {
+                ghostImg.src = partnerImgData;
+                ghostImg.classList.remove('hidden');
+                if (partnerSide === 'left') {
+                    ghostImg.classList.remove('right-0', 'border-l-2');
+                    ghostImg.classList.add('left-0', 'border-r-2');
+                } else {
+                    ghostImg.classList.remove('left-0', 'border-r-2');
+                    ghostImg.classList.add('right-0', 'border-l-2');
+                }
+            } else {
+                ghostImg.classList.add('hidden');
+                ghostImg.src = '';
+            }
+        }
+
+        // Switch Active Pose Slot (0, 1, 2)
+        function setActiveSlot(slotIndex) {
+            activeSlot = slotIndex;
+            document.querySelectorAll('.slot-tab').forEach((btn, idx) => {
+                if (idx === slotIndex) {
+                    btn.className = 'slot-tab py-2 px-3 rounded-xl border-2 border-rose-500 bg-rose-50/50 text-xs font-bold text-rose-700 flex items-center justify-between';
+                } else {
+                    btn.className = 'slot-tab py-2 px-3 rounded-xl border border-stone-200 bg-white text-xs font-semibold text-stone-600 flex items-center justify-between hover:border-rose-200';
+                }
+            });
+
+            updatePartnerGhostOverlay();
+        }
+
+        document.querySelectorAll('.slot-tab').forEach(btn => {
+            btn.addEventListener('click', () => setActiveSlot(parseInt(btn.dataset.slot, 10)));
+        });
+        document.querySelectorAll('.strip-frame-box').forEach(box => {
+            box.addEventListener('click', () => setActiveSlot(parseInt(box.dataset.frame, 10)));
+        });
+
+        // Theme & Design Customization (6 Themes)
+        function applyThemeUI(themeName, syncToCloud = true) {
+            currentTheme = themeName;
+            const printArea = document.getElementById('print-area');
+            const brand = document.getElementById('strip-brand');
+            const dateEl = document.getElementById('strip-date');
+            const captionEl = document.getElementById('strip-caption-text');
+
+            document.querySelectorAll('.theme-btn').forEach(btn => {
+                if (btn.dataset.theme === themeName) {
+                    btn.classList.add('ring-2', 'ring-rose-500');
+                } else {
+                    btn.classList.remove('ring-2', 'ring-rose-500');
+                }
+            });
+
+            printArea.className = 'relative w-full max-w-[300px] p-3.5 pb-5 rounded-xl shadow-xl border transition-colors duration-300 flex flex-col gap-3';
+            if (themeName === 'classic-white') {
+                printArea.classList.add('bg-white', 'border-stone-200');
+                brand.className = 'text-[10px] font-mono-retro font-bold tracking-widest uppercase text-stone-400';
+                dateEl.className = 'text-[10px] font-mono-retro text-stone-400';
+                captionEl.className = 'font-serif-display italic text-sm text-stone-800';
+            } else if (themeName === 'romantic-rose') {
+                printArea.classList.add('bg-gradient-to-b', 'from-rose-50', 'to-pink-100', 'border-rose-200');
+                brand.className = 'text-[10px] font-serif-display italic font-bold tracking-wider text-rose-500';
+                dateEl.className = 'text-[10px] font-mono-retro text-rose-400';
+                captionEl.className = 'font-serif-display italic text-sm text-rose-900';
+            } else if (themeName === 'midnight-film') {
+                printArea.classList.add('bg-stone-900', 'border-stone-800');
+                brand.className = 'text-[10px] font-mono-retro font-bold tracking-widest uppercase text-amber-400';
+                dateEl.className = 'text-[10px] font-mono-retro text-stone-400';
+                captionEl.className = 'font-mono-retro text-xs tracking-wide text-amber-100';
+            } else if (themeName === 'matcha-sky') {
+                printArea.classList.add('bg-gradient-to-b', 'from-emerald-50', 'to-teal-50', 'border-emerald-200');
+                brand.className = 'text-[10px] font-mono-retro font-bold tracking-widest uppercase text-emerald-600';
+                dateEl.className = 'text-[10px] font-mono-retro text-emerald-500';
+                captionEl.className = 'font-serif-display italic text-sm text-emerald-950';
+            } else if (themeName === 'cherry-check') {
+                printArea.classList.add('bg-gradient-to-b', 'from-red-50', 'via-amber-50', 'to-rose-100', 'border-red-200');
+                brand.className = 'text-[10px] font-mono-retro font-bold tracking-widest uppercase text-red-500';
+                dateEl.className = 'text-[10px] font-mono-retro text-red-400';
+                captionEl.className = 'font-handwriting text-lg font-bold text-red-800';
+            } else if (themeName === 'lavender-dream') {
+                printArea.classList.add('bg-gradient-to-b', 'from-purple-50', 'to-indigo-100', 'border-purple-200');
+                brand.className = 'text-[10px] font-serif-display italic font-bold tracking-wider text-purple-600';
+                dateEl.className = 'text-[10px] font-mono-retro text-purple-400';
+                captionEl.className = 'font-serif-display italic text-sm text-purple-950';
+            }
+
+            if (syncToCloud && roomCode && db && currentUser) {
+                updateDoc(getRoomDocRef(roomCode), { theme: themeName }).catch(console.error);
+            }
+        }
+
+        document.querySelectorAll('.theme-btn').forEach(btn => {
+            btn.addEventListener('click', () => applyThemeUI(btn.dataset.theme, true));
+        });
+
+        // Sticker Overlay System (Preview + High-Res Export)
+        const STICKER_LAYOUTS = {
+            hearts: [
+                [{ emoji: '💕', x: 0.08, y: 0.16, size: 22 }, { emoji: '💖', x: 0.92, y: 0.85, size: 20 }],
+                [{ emoji: '💌', x: 0.90, y: 0.18, size: 20 }, { emoji: '♥', x: 0.50, y: 0.14, size: 18 }],
+                [{ emoji: '🥰', x: 0.10, y: 0.84, size: 22 }, { emoji: '💞', x: 0.90, y: 0.16, size: 22 }]
+            ],
+            sparkles: [
+                [{ emoji: '✨', x: 0.10, y: 0.18, size: 22 }, { emoji: '⭐', x: 0.90, y: 0.82, size: 18 }],
+                [{ emoji: '💫', x: 0.88, y: 0.18, size: 22 }, { emoji: '✨', x: 0.12, y: 0.84, size: 20 }],
+                [{ emoji: '🌟', x: 0.50, y: 0.13, size: 20 }, { emoji: '✨', x: 0.90, y: 0.85, size: 22 }]
+            ],
+            kawaii: [
+                [{ emoji: '🧸', x: 0.11, y: 0.84, size: 24 }, { emoji: '🎀', x: 0.90, y: 0.16, size: 20 }],
+                [{ emoji: '🐰', x: 0.90, y: 0.84, size: 24 }, { emoji: '🍓', x: 0.10, y: 0.16, size: 20 }],
+                [{ emoji: '🐱', x: 0.10, y: 0.84, size: 24 }, { emoji: '🌸', x: 0.90, y: 0.16, size: 20 }]
+            ],
+            'film-dates': [
+                [{ emoji: 'REC ●', x: 0.16, y: 0.14, size: 11, isText: true }],
+                [{ emoji: '02 // COUPLE', x: 0.24, y: 0.88, size: 11, isText: true }],
+                [{ emoji: '400 ISO', x: 0.84, y: 0.14, size: 11, isText: true }]
+            ]
+        };
+
+        function applyStickersUI(packName, syncToCloud = true) {
+            currentStickerPack = packName;
+            document.getElementById('sticker-select').value = packName;
+
+            for (let i = 0; i < 3; i++) {
+                const layer = document.querySelector(`.sticker-layer-${i}`);
+                layer.innerHTML = '';
+                const items = STICKER_LAYOUTS[packName]?.[i] || [];
+                items.forEach(item => {
+                    const span = document.createElement('span');
+                    span.style.position = 'absolute';
+                    span.style.left = `${item.x * 100}%`;
+                    span.style.top = `${item.y * 100}%`;
+                    span.style.transform = 'translate(-50%, -50%)';
+                    if (item.isText) {
+                        span.className = 'font-mono-retro font-bold text-[10px] text-amber-400 bg-black/50 px-1.5 py-0.5 rounded';
+                        span.textContent = item.emoji;
+                    } else {
+                        span.style.fontSize = `${item.size}px`;
+                        span.className = 'drop-shadow-sm';
+                        span.textContent = item.emoji;
+                    }
+                    layer.appendChild(span);
+                });
+            }
+
+            if (syncToCloud && roomCode && db && currentUser) {
+                updateDoc(getRoomDocRef(roomCode), { stickers: packName }).catch(console.error);
+            }
+        }
+
+        document.getElementById('sticker-select').addEventListener('change', (e) => {
+            applyStickersUI(e.target.value, true);
+        });
+
+        // Caption & Camera Filter Listeners
+        let captionTimeout = null;
+        document.getElementById('caption-input').addEventListener('input', (e) => {
+            currentCaption = e.target.value;
+            document.getElementById('strip-caption-text').textContent = currentCaption || ' ';
+            clearTimeout(captionTimeout);
+            captionTimeout = setTimeout(() => {
+                if (roomCode && db && currentUser) {
+                    updateDoc(getRoomDocRef(roomCode), { caption: currentCaption }).catch(console.error);
+                }
+            }, 500);
+        });
+
+        document.getElementById('filter-select').addEventListener('change', (e) => {
+            currentFilter = e.target.value;
+            videoEl.style.filter = currentFilter;
+        });
+
+        // Capture Half Frame from Webcam Video
+        async function captureHalfFromVideo() {
+            if (!videoEl.videoWidth) {
+                showToast('Camera is not ready yet!', 'error');
+                return;
+            }
+            triggerCameraFlash();
+            playShutterSound();
+
+            const canvas = document.getElementById('capture-canvas');
+            const targetW = 400;
+            const targetH = 600;
+            canvas.width = targetW;
+            canvas.height = targetH;
+            const ctx = canvas.getContext('2d');
+
+            const vw = videoEl.videoWidth;
+            const vh = videoEl.videoHeight;
+            const videoAspect = vw / vh;
+            const fullFrameAspect = 4 / 3;
+
+            let cropW = vw;
+            let cropH = vh;
+            let offsetX = 0;
+            let offsetY = 0;
+
+            if (videoAspect > fullFrameAspect) {
+                cropW = vh * fullFrameAspect;
+                offsetX = (vw - cropW) / 2;
+            } else {
+                cropH = vw / fullFrameAspect;
+                offsetY = (vh - cropH) / 2;
+            }
+
+            const halfCropW = cropW / 2;
+            const srcX = mySide === 'left' ? (offsetX + halfCropW) : offsetX;
+
+            ctx.save();
+            ctx.filter = currentFilter;
+            ctx.translate(targetW, 0);
+            ctx.scale(-1, 1);
+            ctx.drawImage(videoEl, srcX, offsetY, halfCropW, cropH, 0, 0, targetW, targetH);
+            ctx.restore();
+
+            const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+            await saveHalfPhoto(activeSlot, mySide, dataUrl);
+        }
+
+        // Save Photo to Local State & Sync to Firestore
+        async function saveHalfPhoto(slot, side, dataUrl) {
+            stripPhotos[slot][side] = dataUrl;
+            renderStripPreview();
+
+            if (roomCode && db && currentUser) {
+                const fieldKey = `photo${slot}_${side}`;
+                try {
+                    await updateDoc(getRoomDocRef(roomCode), { [fieldKey]: dataUrl });
+                    showToast(`Pose #${slot + 1} (${side} half) synced!`, 'success');
+                } catch (err) {
+                    console.error('Sync photo error:', err);
+                    showToast('Saved locally, check connection to sync.', 'error');
+                }
+            } else {
+                showToast(`Pose #${slot + 1} (${side} half) snapped!`, 'success');
+            }
+
+            // Auto-advance to next empty slot for convenience
+            if (slot < 2 && !stripPhotos[slot + 1][side]) {
+                setActiveSlot(slot + 1);
+            }
+        }
+
+        // Countdown Trigger with Audio Beeps
+        function triggerSnap(useTimer = true) {
+            if (isCountingDown) return;
+            if (!useTimer) {
+                captureHalfFromVideo();
+                return;
+            }
+            isCountingDown = true;
+            const overlay = document.getElementById('countdown-overlay');
+            const numEl = document.getElementById('countdown-number');
+            let count = 3;
+            numEl.textContent = count;
+            overlay.classList.remove('hidden');
+            playTone(523.25, 0.12); // C5 beep
+
+            const timer = setInterval(() => {
+                count -= 1;
+                if (count > 0) {
+                    numEl.textContent = count;
+                    playTone(523.25, 0.12);
+                } else {
+                    clearInterval(timer);
+                    overlay.classList.add('hidden');
+                    isCountingDown = false;
+                    captureHalfFromVideo();
+                }
+            }, 900);
+        }
+
+        document.getElementById('snap-btn').addEventListener('click', () => triggerSnap(true));
+        document.getElementById('instant-snap-btn').addEventListener('click', () => triggerSnap(false));
+
+        // Handle File Upload Fallback / Manual Photo Upload for Half
+        function handleImageUpload(file) {
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (e) => {
+                const img = new Image();
+                img.onload = async () => {
+                    const canvas = document.getElementById('capture-canvas');
+                    const targetW = 400;
+                    const targetH = 600;
+                    canvas.width = targetW;
+                    canvas.height = targetH;
+                    const ctx = canvas.getContext('2d');
+
+                    const targetRatio = targetW / targetH;
+                    const imgRatio = img.width / img.height;
+                    let sw = img.width, sh = img.height, sx = 0, sy = 0;
+
+                    if (imgRatio > targetRatio) {
+                        sw = img.height * targetRatio;
+                        sx = (img.width - sw) / 2;
+                    } else {
+                        sh = img.width / targetRatio;
+                        sy = (img.height - sh) / 2;
+                    }
+
+                    ctx.filter = currentFilter;
+                    ctx.drawImage(img, sx, sy, sw, sh, 0, 0, targetW, targetH);
+                    const dataUrl = canvas.toDataURL('image/jpeg', 0.84);
+                    await saveHalfPhoto(activeSlot, mySide, dataUrl);
+                };
+                img.src = e.target.result;
+            };
+            reader.readAsDataURL(file);
+        }
+
+        document.getElementById('upload-half-input').addEventListener('change', (e) => handleImageUpload(e.target.files[0]));
+        const uploadFallbackInput = document.getElementById('upload-fallback-input');
+        if (uploadFallbackInput) {
+            uploadFallbackInput.addEventListener('change', (e) => handleImageUpload(e.target.files[0]));
+        }
+
+        // Clear Current Pose Half
+        document.getElementById('clear-slot-btn').addEventListener('click', async () => {
+            stripPhotos[activeSlot][mySide] = null;
+            renderStripPreview();
+            if (roomCode && db && currentUser) {
+                const fieldKey = `photo${activeSlot}_${mySide}`;
+                await updateDoc(getRoomDocRef(roomCode), { [fieldKey]: null }).catch(console.error);
+            }
+            showToast(`Cleared your half for Pose #${activeSlot + 1}`, 'info');
+        });
+
+        // Render Live Strip Preview
+        function renderStripPreview() {
+            for (let i = 0; i < 3; i++) {
+                const leftImg = document.getElementById(`preview-${i}-left`);
+                const leftPh = document.getElementById(`placeholder-${i}-left`);
+                const rightImg = document.getElementById(`preview-${i}-right`);
+                const rightPh = document.getElementById(`placeholder-${i}-right`);
+                const statusBadge = document.getElementById(`slot-status-${i}`);
+
+                if (stripPhotos[i].left) {
+                    leftImg.src = stripPhotos[i].left;
+                    leftImg.classList.remove('hidden');
+                    leftPh.classList.add('hidden');
+                } else {
+                    leftImg.classList.add('hidden');
+                    leftPh.classList.remove('hidden');
+                }
+
+                if (stripPhotos[i].right) {
+                    rightImg.src = stripPhotos[i].right;
+                    rightImg.classList.remove('hidden');
+                    rightPh.classList.add('hidden');
+                } else {
+                    rightImg.classList.add('hidden');
+                    rightPh.classList.remove('hidden');
+                }
+
+                const hasL = Boolean(stripPhotos[i].left);
+                const hasR = Boolean(stripPhotos[i].right);
+                if (hasL && hasR) {
+                    statusBadge.textContent = 'Complete ♥';
+                    statusBadge.className = 'text-[10px] font-bold text-emerald-600';
+                } else if (hasL || hasR) {
+                    statusBadge.textContent = '1/2 Ready';
+                    statusBadge.className = 'text-[10px] font-semibold text-amber-600';
+                } else {
+                    statusBadge.textContent = 'Empty';
+                    statusBadge.className = 'text-[10px] font-normal text-stone-400';
+                }
+            }
+        }
+
+        // Generate High-Resolution Combined Strip PNG & Download (Includes Stickers & All Themes)
+        document.getElementById('download-btn').addEventListener('click', async () => {
+            const canvas = document.getElementById('export-canvas');
+            const W = 800;
+            const padding = 44;
+            const headerH = 54;
+            const footerH = 90;
+            const gap = 24;
+            const frameW = W - padding * 2;
+            const frameH = Math.round(frameW * 0.75);
+            const H = padding + headerH + (frameH * 3) + (gap * 2) + footerH + padding;
+
+            canvas.width = W;
+            canvas.height = H;
+            const ctx = canvas.getContext('2d');
+
+            // 1. Background Theme Fill
+            if (currentTheme === 'classic-white') {
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, W, H);
+            } else if (currentTheme === 'romantic-rose') {
+                const grad = ctx.createLinearGradient(0, 0, 0, H);
+                grad.addColorStop(0, '#fff1f2');
+                grad.addColorStop(1, '#fce7f3');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, W, H);
+            } else if (currentTheme === 'midnight-film') {
+                ctx.fillStyle = '#1c1917';
+                ctx.fillRect(0, 0, W, H);
+            } else if (currentTheme === 'matcha-sky') {
+                const grad = ctx.createLinearGradient(0, 0, 0, H);
+                grad.addColorStop(0, '#ecfdf5');
+                grad.addColorStop(1, '#f0fdfa');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, W, H);
+            } else if (currentTheme === 'cherry-check') {
+                const grad = ctx.createLinearGradient(0, 0, 0, H);
+                grad.addColorStop(0, '#fef2f2');
+                grad.addColorStop(0.5, '#fffbeb');
+                grad.addColorStop(1, '#ffe4e6');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, W, H);
+            } else if (currentTheme === 'lavender-dream') {
+                const grad = ctx.createLinearGradient(0, 0, 0, H);
+                grad.addColorStop(0, '#faf5ff');
+                grad.addColorStop(1, '#e0e7ff');
+                ctx.fillStyle = grad;
+                ctx.fillRect(0, 0, W, H);
+            }
+
+            // 2. Header Text
+            ctx.font = 'bold 20px "Space Mono", monospace';
+            const headerColors = {
+                'midnight-film': '#fbbf24',
+                'romantic-rose': '#f43f5e',
+                'matcha-sky': '#059669',
+                'cherry-check': '#ef4444',
+                'lavender-dream': '#9333ea',
+                'classic-white': '#a8a29e'
+            };
+            ctx.fillStyle = headerColors[currentTheme] || '#a8a29e';
+            ctx.textAlign = 'left';
+            ctx.fillText('TOGETHERBOOTH', padding, padding + 28);
+
+            ctx.textAlign = 'right';
+            ctx.fillText(todayStr, W - padding, padding + 28);
+
+            const loadImg = (src) => new Promise((resolve) => {
+                if (!src) return resolve(null);
+                const img = new Image();
+                img.onload = () => resolve(img);
+                img.onerror = () => resolve(null);
+                img.src = src;
+            });
+
+            // 3. Draw Each of the 3 Combined Frames + Stickers
+            for (let i = 0; i < 3; i++) {
+                const y = padding + headerH + i * (frameH + gap);
+                const halfW = frameW / 2;
+
+                ctx.fillStyle = currentTheme === 'midnight-film' ? '#292524' : '#f5f5f4';
+                ctx.fillRect(padding, y, frameW, frameH);
+
+                const [leftImg, rightImg] = await Promise.all([
+                    loadImg(stripPhotos[i].left),
+                    loadImg(stripPhotos[i].right)
+                ]);
+
+                if (leftImg) ctx.drawImage(leftImg, padding, y, halfW, frameH);
+                if (rightImg) ctx.drawImage(rightImg, padding + halfW, y, halfW, frameH);
+
+                // Draw Stickers onto Export Canvas
+                const items = STICKER_LAYOUTS[currentStickerPack]?.[i] || [];
+                items.forEach(item => {
+                    const sx = padding + item.x * frameW;
+                    const sy = y + item.y * frameH;
+                    ctx.textAlign = 'center';
+                    ctx.textBaseline = 'middle';
+                    if (item.isText) {
+                        ctx.font = 'bold 22px "Space Mono", monospace';
+                        ctx.fillStyle = 'rgba(0,0,0,0.6)';
+                        ctx.fillRect(sx - 75, sy - 18, 150, 36);
+                        ctx.fillStyle = '#fbbf24';
+                        ctx.fillText(item.emoji, sx, sy);
+                    } else {
+                        ctx.font = `${item.size * 2.4}px serif`;
+                        ctx.fillText(item.emoji, sx, sy);
+                    }
+                });
+            }
+
+            // 4. Footer Caption
+            const footerY = padding + headerH + (frameH * 3) + (gap * 2) + 56;
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'alphabetic';
+            if (currentTheme === 'midnight-film') {
+                ctx.font = '26px "Space Mono", monospace';
+                ctx.fillStyle = '#fef3c7';
+            } else if (currentTheme === 'cherry-check') {
+                ctx.font = 'bold 42px "Caveat", cursive';
+                ctx.fillStyle = '#991b1b';
+            } else {
+                ctx.font = 'italic 32px "Playfair Display", serif';
+                ctx.fillStyle = currentTheme === 'romantic-rose' ? '#881337' : '#292524';
+            }
+            ctx.fillText(currentCaption, W / 2, footerY);
+
+            // Trigger Download
+            const link = document.createElement('a');
+            link.download = `TogetherBooth-${roomCode || 'Strip'}.png`;
+            link.href = canvas.toDataURL('image/png');
+            link.click();
+            showToast('High-res photo strip saved!', 'success');
+        });
+
+        // Print Strip Button
+        document.getElementById('print-btn').addEventListener('click', () => {
+            window.print();
+        });
+
+        // Boot App
+        window.addEventListener('load', () => {
+            initFirebase();
+            startCamera();
+        });
+    </script>
+</body>
+</html>
